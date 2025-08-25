@@ -1,0 +1,22 @@
+version = 1
+requires-python = ">=3.12"
+
+[[package]]
+name = "adept"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "fsrs" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "fsrs", specifier = ">=6.1.1" }]
+
+[[package]]
+name = "fsrs"
+version = "6.1.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a2/2b/d3ca44fbc2a477f9839a39eab3d15687f8afd576718eb403bafff82ffde1/fsrs-6.1.1.tar.gz", hash = "sha256:4157b660b00c62df75c2b31633e2344b1bc0da8362cf4b63eab36fc6d390ba12", size = 27349 }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/54/97/d64900ab13bdc46d523a8845e442a3401cc9d14ac6dc5dfe78998d0b5cea/fsrs-6.1.1-py3-none-any.whl", hash = "sha256:1519ff05330ee1ab8ad54223a47c0e9e5dcb2b05fe1c205ab3a7be85ae7393fa", size = 19604 },
+]
