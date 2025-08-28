@@ -12,3 +12,6 @@ wheels/
 # Ignore generated data and db
 data/
 *.db
+
+# Misc
+notebooks/
