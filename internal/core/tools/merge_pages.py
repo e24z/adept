@@ -14,6 +14,7 @@ Defaults:
     input1 = data/page1.json
     output = data/merged.json
 """
+
 from __future__ import annotations
 
 import json
@@ -33,6 +34,7 @@ def save_json(path: Path, data: dict) -> None:
         json.dump(data, f, ensure_ascii=False, indent=2)
         f.write("\n")
 
+
 def is_valid_question(q: dict) -> bool:
     """Minimal schema gate: require an integer `id` and a string `title`.
     Many other fields are passthrough.
@@ -42,6 +44,7 @@ def is_valid_question(q: dict) -> bool:
     except Exception:
         return False
 
+
 def extract_nodes(j: dict):
     d = j.get("data", {})
     fql = d.get("favoriteQuestionList", {})
@@ -49,6 +52,7 @@ def extract_nodes(j: dict):
     total_length = fql.get("totalLength")
     has_more = fql.get("hasMore")
     return questions, total_length, has_more
+
 
 def build_merged(q0: list[dict], q1: list[dict], total0, total1):
     # Combine and de-duplicate by `id`, preserving first occurrence order
@@ -78,15 +82,19 @@ def build_merged(q0: list[dict], q1: list[dict], total0, total1):
         "data": {
             "favoriteQuestionList": {
                 "questions": combined,
-                "totalLength": total_length if total_length is not None else len(combined),
+                "totalLength": total_length
+                if total_length is not None
+                else len(combined),
                 "hasMore": has_more,
             }
         }
     }
     return merged, dup_count
 
+
 def analyze(q0_all: list[dict], q1_all: list[dict]) -> dict:
     """Produce a deterministic, human-readable analysis to verify the merge."""
+
     def ids(lst):
         return [q.get("id") for q in lst if isinstance(q.get("id"), int)]
 
@@ -110,13 +118,15 @@ def analyze(q0_all: list[dict], q1_all: list[dict]) -> dict:
         "overlap_sample": sorted(list(overlap))[:10],
     }
 
+
 def format_report(stats: dict, merged: dict, dup_count: int) -> str:
     fql = merged["data"]["favoriteQuestionList"]
     lines = [
         "Merge Report:",
         f"  page0: total={stats['q0_total']} valid={stats['q0_valid']} invalid={stats['q0_invalid']}",
         f"  page1: total={stats['q1_total']} valid={stats['q1_valid']} invalid={stats['q1_invalid']}",
-        f"  overlapping ids between pages: {stats['overlap_count']}" + (f" sample={stats['overlap_sample']}" if stats['overlap_count'] else ""),
+        f"  overlapping ids between pages: {stats['overlap_count']}"
+        + (f" sample={stats['overlap_sample']}" if stats["overlap_count"] else ""),
         f"  combined unique questions: {len(fql['questions'])} (skipped duplicates during merge: {dup_count})",
         f"  totalLength: {fql['totalLength']}",
         f"  hasMore: {fql['hasMore']} (hasMore == len<totalLength: {len(fql['questions'])} < {fql['totalLength']} -> {len(fql['questions']) < fql['totalLength']})",
@@ -125,7 +135,10 @@ def format_report(stats: dict, merged: dict, dup_count: int) -> str:
     issues = []
     if not isinstance(fql.get("questions"), list):
         issues.append("questions is not a list")
-    if isinstance(fql.get("totalLength"), int) and len(fql["questions"]) > fql["totalLength"]:
+    if (
+        isinstance(fql.get("totalLength"), int)
+        and len(fql["questions"]) > fql["totalLength"]
+    ):
         issues.append("combined length exceeds totalLength")
     if issues:
         lines.append("  WARNINGS: " + "; ".join(issues))
@@ -133,12 +146,22 @@ def format_report(stats: dict, merged: dict, dup_count: int) -> str:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Merge two paginated LeetCode JSON files")
+    parser = argparse.ArgumentParser(
+        description="Merge two paginated LeetCode JSON files"
+    )
     parser.add_argument("input0", nargs="?", help="Path to page0.json")
     parser.add_argument("input1", nargs="?", help="Path to page1.json")
     parser.add_argument("output", nargs="?", help="Path to output merged.json")
-    parser.add_argument("--dry-run", action="store_true", help="Analyze and print a report, do not write output")
-    parser.add_argument("--strict", action="store_true", help="Fail on malformed question items (missing id/title)")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Analyze and print a report, do not write output",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Fail on malformed question items (missing id/title)",
+    )
     args = parser.parse_args(argv[1:])
 
     root = Path(__file__).parent
