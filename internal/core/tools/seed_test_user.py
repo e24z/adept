@@ -10,6 +10,7 @@ conn = sqlite3.connect(db_file)
 with conn:
     conn.execute(
         """
-    
-"""
+    INSERT OR IGNORE INTO users (user_id, github_login) 
+    VALUES ('test-user', 'testuser');
+    """
     )
