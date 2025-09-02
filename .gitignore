@@ -13,5 +13,9 @@ wheels/
 data/
 *.db
 
+# VS Code settings and session files
+.vscode/
+*.session.sql
+
 # Misc
 notebooks/
