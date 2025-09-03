@@ -37,13 +37,19 @@ def load_card(card_id) -> Card:
     if row is None:
         raise ValueError(f"Card {card_id} not found :(")
 
+    # Convert string datetimes back to datetime objects for FSRS
+    due_datetime = datetime.fromisoformat(row["due"]) if row["due"] else datetime.now()
+    last_review_datetime = None
+    if row["last_review"]:
+        last_review_datetime = datetime.fromisoformat(row["last_review"])
+
     card = Card(
         card_id=card_id,
         step=row["step"],
         stability=row["stability"],
         difficulty=row["difficulty"],
-        due=row["due"],
-        last_review=row["last_review"],
+        due=due_datetime,
+        last_review=last_review_datetime,
     )
 
     return card
@@ -58,6 +64,15 @@ def store_card(card: Card, verbose: bool = False) -> str | None:
     with conn:
         cur = conn.cursor()
 
+        # Handle None values for NOT NULL fields
+        step_value = card.step if card.step is not None else 0
+        due_value = (
+            card.due.isoformat() if card.due is not None else datetime.now().isoformat()
+        )
+        last_review_value = (
+            card.last_review.isoformat() if card.last_review is not None else None
+        )
+
         cur.execute(
             """
             UPDATE cards 
@@ -66,11 +81,11 @@ def store_card(card: Card, verbose: bool = False) -> str | None:
             WHERE card_id=:card_id
         """,
             {
-                "step": card.step,
+                "step": step_value,
                 "stability": card.stability,
                 "difficulty": card.difficulty,
-                "due": card.due,
-                "last_review": card.last_review,
+                "due": due_value,
+                "last_review": last_review_value,
                 "card_id": card.card_id,
             },
         )
@@ -109,6 +124,14 @@ def store_review(review_log: ReviewLog):
     conn = sqlite3.connect(db_file)
     with conn:
         cur = conn.cursor()
+
+        # Handle datetime conversion safely
+        review_time = review_log.review_datetime
+        if hasattr(review_time, "isoformat"):
+            review_time_str = review_time.isoformat()
+        else:
+            review_time_str = str(review_time)
+
         cur.execute(
             """
             INSERT INTO reviews (card_id, rating, review_datetime)
@@ -117,7 +140,7 @@ def store_review(review_log: ReviewLog):
             (
                 review_log.card_id,
                 review_log.rating,
-                review_log.review_datetime.isoformat(),
+                review_time_str,
             ),
         )
 
