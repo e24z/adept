@@ -3,7 +3,7 @@ import random
 from pathlib import Path
 from datetime import datetime, timedelta
 
-from fsrs import Card, ReviewLog, Scheduler, Rating
+from fsrs import Card, ReviewLog, Scheduler
 
 script_dir = Path(__file__).resolve().parent
 repo_root = script_dir.parents[2]
