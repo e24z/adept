@@ -1,9 +1,9 @@
 import sqlite3
 from pathlib import Path
-from fsrs import Scheduler, Card, Rating, ReviewLog
+from fsrs import Scheduler, Card
 
 script_dir = Path(__file__).resolve().parent
-repo_root = script_dir.parents[2]
+repo_root = script_dir.parents[1]
 db_file = repo_root / "data" / "adept.db"
 
 scheduler = Scheduler()

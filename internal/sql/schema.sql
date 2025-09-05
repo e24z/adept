@@ -1,6 +1,7 @@
 CREATE TABLE
     topics (
         topic TEXT NOT NULL,
+        unlock_order INTEGER NOT NULL,
         UNIQUE (topic)
     );
     
@@ -12,6 +13,18 @@ CREATE TABLE
         github_avatar_url TEXT,
         created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
         updated_at TEXT
+    );
+
+CREATE TABLE
+    topic_progress (
+        user_id TEXT,
+        topic TEXT,
+        is_unlocked INTEGER DEFAULT 0,
+        progress_score REAL,
+        unlocked_at TEXT,
+        PRIMARY KEY (user_id, topic),
+        FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+        FOREIGN KEY (topic) REFERENCES topics (topic)
     );
 
 CREATE TABLE
