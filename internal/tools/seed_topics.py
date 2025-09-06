@@ -1,7 +1,6 @@
 import sqlite3
 import json
 from pathlib import Path
-from collections import OrderedDict
 
 script_dir = Path(__file__).resolve().parent
 repo_root = script_dir.parents[1]
