@@ -5,7 +5,7 @@ from fsrs import Card
 from datetime import datetime, timedelta, timezone
 
 script_dir = Path(__file__).resolve().parent
-repo_root = script_dir.parents[2]
+repo_root = script_dir.parents[1]  # Go up 1 level: adept -> src -> repo_root
 DB = repo_root / "data" / "adept.db"
 
 
@@ -65,6 +65,8 @@ class UserClient(BaseModel):
     @staticmethod
     def fetch_due_queue(user_id: str):
         with sqlite3.connect(DB) as conn:
+            # Ensure rows are returned as mapping objects so we can index by column name
+            conn.row_factory = sqlite3.Row
             cur = conn.cursor()
 
             now_utc = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
@@ -73,6 +75,15 @@ class UserClient(BaseModel):
                 (user_id, now_utc),
             )
 
-            due_queue = cur.fetchall()
+            # want to return a dict, from a row factory, relying on indexing to delineate titles/slugs isn't secure.
+
+            problems = cur.fetchall()
+
+            due_queue = []
+
+            for problem in problems:
+                due_queue.append(
+                    {"title": problem["title"], "title_slug": problem["title_slug"]}
+                )
 
             return due_queue
