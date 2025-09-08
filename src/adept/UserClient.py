@@ -1,7 +1,7 @@
 from pydantic import BaseModel
 import sqlite3
 from pathlib import Path
-from fsrs import Card, Scheduler, Rating
+from fsrs import Card, Scheduler, Rating, ReviewLog
 from datetime import datetime, timedelta, timezone
 
 script_dir = Path(__file__).resolve().parent
@@ -154,3 +154,41 @@ class UserClient(BaseModel):
                 return f"Card {card.card_id}: updated all scheduling fields"
 
         return None
+
+    def _store_review(card: Card, review_log: ReviewLog):
+        """
+        Appends a review log into the database using an updated card and a
+        review log object.
+        """
+
+        with sqlite3.connect(DB) as conn:
+            cur = conn.cursor()
+
+            review_datetime_str = (
+                review_log.review_datetime.isoformat()
+                if review_log.review_datetime
+                else None
+            )
+
+            cur.execute(
+                """
+                INSERT INTO reviews (card_id, rating, review_datetime, stability_after, difficulty_after) 
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    card.card_id,
+                    review_log.rating,
+                    review_datetime_str,
+                    card.stability,
+                    card.difficulty,
+                ),
+            )
+
+            # Return the review_id for potential future use
+            return cur.lastrowid
+
+    # @staticmethod
+    # def review_card(card_id: int, rating: Rating):
+    #     # load the card
+    #     # pass into scheduler with rating
+    #     # store updated card in db, append to reviews
