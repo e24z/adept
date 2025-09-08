@@ -1,7 +1,7 @@
 from pydantic import BaseModel
 import sqlite3
 from pathlib import Path
-from fsrs import Card
+from fsrs import Card, Scheduler, Rating
 from datetime import datetime, timedelta, timezone
 
 script_dir = Path(__file__).resolve().parent
@@ -52,7 +52,7 @@ class UserClient(BaseModel):
                         card.step,
                         card.stability,
                         card.difficulty,
-                        due_date.replace(tzinfo=None).isoformat(),
+                        due_date.isoformat(),
                         card.last_review,
                     )
                 )
@@ -87,3 +87,70 @@ class UserClient(BaseModel):
                 )
 
             return due_queue
+
+    def _load_card(card_id: int) -> Card:
+        with sqlite3.connect(DB) as conn:
+            cur = conn.cursor()
+            conn.row_factory = sqlite3.Row
+
+            cur.execute(
+                "select * from cards where card_id = ?",
+                (card_id,),
+            )
+
+            row = cur.fetchone()
+
+            if row["due"] and row["last_review"]:
+                due_date = datetime.fromisoformat(row["due"])
+                last_review_date = (
+                    datetime.fromisoformat(row["last_review"])
+                    if row["last_review"]
+                    else None
+                )
+            else:
+                raise ValueError("Card dates missing :p")
+
+            card = Card(
+                card_id=card_id,
+                state=row["state"],
+                step=row["step"],
+                stability=row["stability"],
+                difficulty=row["difficulty"],
+                due=due_date,
+                last_review=last_review_date,
+            )
+
+            return card
+
+    def _store_card(card: Card, verbose: bool = False):
+        with sqlite3.connect(DB) as conn:
+            cur = conn.cursor()
+
+            # Convert datetime objects to ISO strings for storage
+            due_str = card.due.isoformat() if card.due else None
+            last_review_str = card.last_review.isoformat() if card.last_review else None
+
+            cur.execute(
+                """
+            UPDATE cards 
+            SET step=?, stability=?, difficulty=?, 
+            due=?, last_review=?
+            WHERE card_id=?
+        """,
+                (
+                    card.step,
+                    card.stability,
+                    card.difficulty,
+                    due_str,
+                    last_review_str,
+                    card.card_id,
+                ),
+            )
+
+            if cur.rowcount == 0:
+                raise ValueError(f"Card with ID {card.card_id} not found")
+
+            if verbose:
+                return f"Card {card.card_id}: updated all scheduling fields"
+
+        return None
