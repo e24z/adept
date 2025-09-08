@@ -88,7 +88,7 @@ class UserClient(BaseModel):
 
             return due_queue
 
-    def _load_card(card_id: int) -> Card:
+    def _load_card(card_id: int) -> tuple[Card, str]:
         with sqlite3.connect(DB) as conn:
             cur = conn.cursor()
             conn.row_factory = sqlite3.Row
@@ -99,6 +99,9 @@ class UserClient(BaseModel):
             )
 
             row = cur.fetchone()
+
+            if not row:
+                raise ValueError(f"Card {card_id} not found")
 
             if row["due"] and row["last_review"]:
                 due_date = datetime.fromisoformat(row["due"])
@@ -120,7 +123,7 @@ class UserClient(BaseModel):
                 last_review=last_review_date,
             )
 
-            return card
+            return card, row["user_id"]
 
     def _store_card(card: Card, verbose: bool = False):
         with sqlite3.connect(DB) as conn:
@@ -187,8 +190,28 @@ class UserClient(BaseModel):
             # Return the review_id for potential future use
             return cur.lastrowid
 
-    # @staticmethod
-    # def review_card(card_id: int, rating: Rating):
-    #     # load the card
-    #     # pass into scheduler with rating
-    #     # store updated card in db, append to reviews
+    @staticmethod
+    def review_card(card_id: int, user_id: str, rating: Rating):  # load the card
+        # pass into scheduler with rating
+        # store updated card in db, append to reviews
+
+        scheduler = Scheduler()
+
+        card, card_user_id = UserClient._load_card(card_id)
+
+        # Validate card belongs to user
+        if card_user_id != user_id:
+            raise ValueError(f"Card {card_id} does not belong to user {user_id}")
+
+        # Validate card is due (optional - you mentioned wanting this)
+        # TODO: Add due date validation if desired
+
+        updated_card, review_log = scheduler.review_card(card, rating)
+
+        UserClient._store_card(updated_card)
+
+        UserClient._store_review(
+            updated_card, review_log
+        )  # Fixed: use updated_card not card
+
+        return updated_card  # Return something useful
