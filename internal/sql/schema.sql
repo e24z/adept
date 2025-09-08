@@ -58,6 +58,8 @@ CREATE TABLE
         card_id INTEGER NOT NULL,
         rating INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 4),
         review_datetime TEXT NOT NULL,
+        stability_after REAL,
+        difficulty_after REAL,
         FOREIGN KEY (card_id) REFERENCES cards (card_id) ON DELETE CASCADE
     );
 
