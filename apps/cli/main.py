@@ -5,10 +5,12 @@ Adept CLI - Thin application layer that imports from private adept package
 
 import typer
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from rich import print as rprint
 
 from adept import UserClient
+from adept.sqlite_store import SqliteStore
 
 app = typer.Typer(help="Adept - Spaced repetition for coding interview prep")
 
@@ -58,6 +60,32 @@ def due():
         rprint(
             f"[teal][link=https://leetcode.com/problems/{problem['title_slug']}]{problem['title']}[/link][/teal]"
         )
+
+
+@app.command()
+def review(user_id: str = "github_1"):
+    store = SqliteStore()
+    now = datetime.now(timezone.utc)
+    due = list(store.get_due_cards(user_id, now, limit=1))
+    if not due:
+        typer.echo("No cards due.")
+        raise typer.Exit()
+
+    c = due[0]
+    typer.echo(f"\n{c.title_slug}\n(grade 1..4)")
+    grade = int(input("> ").strip())
+
+    # placeholder schedule bump (swap with FSRS later)
+    bump = {1: 1, 2: 3, 3: 7, 4: 21}.get(grade, 1)
+    c.step = (c.step or 0) + 1
+    c.stability = (c.stability or 0.0) + 0.1 * grade
+    c.difficulty = max(0.0, (c.difficulty or 5.0) + (0.2 - 0.1 * grade))
+    c.last_review = now
+    c.due = now + timedelta(days=bump)
+
+    store.record_review(user_id, c.card_id, grade, now)
+    store.update_card_schedule(c)
+    typer.echo("✅ Saved review.")
 
 
 def main():

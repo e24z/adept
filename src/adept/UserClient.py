@@ -3,6 +3,7 @@ import sqlite3
 from pathlib import Path
 from fsrs import Card, Scheduler, Rating, ReviewLog
 from datetime import datetime, timedelta, timezone
+from adept.dates import to_iso, from_iso
 
 script_dir = Path(__file__).resolve().parent
 repo_root = script_dir.parents[1]  # Go up 1 level: adept -> src -> repo_root
@@ -69,7 +70,7 @@ class UserClient(BaseModel):
             conn.row_factory = sqlite3.Row
             cur = conn.cursor()
 
-            now_utc = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+            now_utc = to_iso(datetime.now(timezone.utc))
             cur.execute(
                 "SELECT p.title, p.title_slug FROM problems p INNER JOIN cards c on p.title_slug = c.title_slug WHERE c.user_id = ? AND c.due <= ? ORDER BY c.due",
                 (user_id, now_utc),
@@ -105,11 +106,9 @@ class UserClient(BaseModel):
                 raise ValueError(f"Card {card_id} not found")
 
             if row["due"] and row["last_review"]:
-                due_date = datetime.fromisoformat(row["due"])
+                due_date = from_iso(row["due"])
                 last_review_date = (
-                    datetime.fromisoformat(row["last_review"])
-                    if row["last_review"]
-                    else None
+                    from_iso(row["last_review"]) if row["last_review"] else None
                 )
             else:
                 raise ValueError("Card dates missing :p")
@@ -132,8 +131,8 @@ class UserClient(BaseModel):
             cur = conn.cursor()
 
             # Convert datetime objects to ISO strings for storage
-            due_str = card.due.isoformat() if card.due else None
-            last_review_str = card.last_review.isoformat() if card.last_review else None
+            due_str = to_iso(card.due) if card.due else None
+            last_review_str = to_iso(card.last_review) if card.last_review else None
 
             cur.execute(
                 """
@@ -171,7 +170,7 @@ class UserClient(BaseModel):
             cur = conn.cursor()
 
             review_datetime_str = (
-                review_log.review_datetime.isoformat()
+                to_iso(review_log.review_datetime)
                 if review_log.review_datetime
                 else None
             )
