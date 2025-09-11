@@ -88,6 +88,7 @@ class UserClient(BaseModel):
 
             return due_queue
 
+    @staticmethod
     def _load_card(card_id: int) -> tuple[Card, str]:
         with sqlite3.connect(DB) as conn:
             cur = conn.cursor()
@@ -125,6 +126,7 @@ class UserClient(BaseModel):
 
             return card, row["user_id"]
 
+    @staticmethod
     def _store_card(card: Card, verbose: bool = False):
         with sqlite3.connect(DB) as conn:
             cur = conn.cursor()
@@ -158,6 +160,7 @@ class UserClient(BaseModel):
 
         return None
 
+    @staticmethod
     def _store_review(card: Card, review_log: ReviewLog):
         """
         Appends a review log into the database using an updated card and a
@@ -191,6 +194,128 @@ class UserClient(BaseModel):
             return cur.lastrowid
 
     @staticmethod
+    def _calculate_topic_progress(user_id: str):
+        """
+        Check if the next topic should be unlocked based on current topic mastery.
+        Only unlocks topics progressively - never re-locks.
+
+        Criteria: 80% of cards in current topic have stability >= 30 days
+        """
+        with sqlite3.connect(DB) as conn:
+            conn.row_factory = sqlite3.Row
+            cur = conn.cursor()
+
+            # Find the next locked topic (lowest unlock_order that's not unlocked)
+            cur.execute(
+                """
+                SELECT t.topic, t.unlock_order 
+                FROM topics t
+                JOIN topic_progress tp ON t.topic = tp.topic 
+                WHERE tp.user_id = ? AND tp.is_unlocked = 0
+                ORDER BY t.unlock_order 
+                LIMIT 1
+            """,
+                (user_id,),
+            )
+
+            next_topic_row = cur.fetchone()
+            if not next_topic_row:
+                return  # All topics already unlocked
+
+            next_topic = next_topic_row["topic"]
+
+            # Find the previous topic (the one we need to check for mastery)
+            prev_unlock_order = next_topic_row["unlock_order"] - 1
+            if prev_unlock_order < 1:
+                return  # First topic should already be unlocked
+
+            cur.execute(
+                """
+                SELECT t.topic 
+                FROM topics t
+                WHERE t.unlock_order = ?
+            """,
+                (prev_unlock_order,),
+            )
+
+            prev_topic_row = cur.fetchone()
+            if not prev_topic_row:
+                return
+
+            prev_topic = prev_topic_row["topic"]
+
+            # Check if previous topic is mastered (80% of cards have stability >= 30 days)
+            cur.execute(
+                """
+                SELECT 
+                    COUNT(*) as total_cards,
+                    COUNT(CASE WHEN c.stability >= 30 THEN 1 END) as mastered_cards
+                FROM problems p
+                JOIN cards c ON p.title_slug = c.title_slug
+                WHERE p.topic = ? AND c.user_id = ?
+            """,
+                (prev_topic, user_id),
+            )
+
+            mastery_stats = cur.fetchone()
+
+            if mastery_stats["total_cards"] == 0:
+                return  # No cards in previous topic
+
+            mastery_percentage = (
+                mastery_stats["mastered_cards"] / mastery_stats["total_cards"]
+            )
+
+            # Unlock next topic if previous topic is 80% mastered
+            if mastery_percentage >= 0.8:
+                cur.execute(
+                    """
+                    UPDATE topic_progress 
+                    SET is_unlocked = 1, unlocked_at = ?
+                    WHERE user_id = ? AND topic = ?
+                """,
+                    (datetime.now(timezone.utc).isoformat(), user_id, next_topic),
+                )
+
+                # Create cards for the newly unlocked topic
+                UserClient._create_cards_for_topic(user_id, next_topic, conn)
+
+                print(
+                    f"🎉 Unlocked topic: {next_topic} (previous topic {mastery_percentage:.1%} mastered)"
+                )
+
+    @staticmethod
+    def _create_cards_for_topic(user_id: str, topic: str, conn):
+        """Create cards for all problems in a newly unlocked topic"""
+        cur = conn.cursor()
+
+        # Get all problems for this topic
+        cur.execute("SELECT title_slug FROM problems WHERE topic = ?", (topic,))
+        problems = cur.fetchall()
+
+        cards = []
+        for (title_slug,) in problems:
+            card = Card()
+            due_date = datetime.now(timezone.utc)  # New cards are due immediately
+
+            cards.append(
+                (
+                    title_slug,
+                    user_id,
+                    card.step,
+                    card.stability,
+                    card.difficulty,
+                    due_date.isoformat(),
+                    card.last_review,
+                )
+            )
+
+        cur.executemany(
+            "INSERT OR IGNORE INTO cards (title_slug, user_id, step, stability, difficulty, due, last_review) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            cards,
+        )
+
+    @staticmethod
     def review_card(card_id: int, user_id: str, rating: Rating):  # load the card
         # pass into scheduler with rating
         # store updated card in db, append to reviews
@@ -213,5 +338,8 @@ class UserClient(BaseModel):
         UserClient._store_review(
             updated_card, review_log
         )  # Fixed: use updated_card not card
+
+        # Check if any new topics should be unlocked
+        UserClient._calculate_topic_progress(user_id)
 
         return updated_card  # Return something useful
