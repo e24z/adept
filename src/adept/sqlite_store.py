@@ -106,7 +106,9 @@ class SqliteStore(Store):
             )
 
             # Get problems for this topic
-            cursor.execute("SELECT title_slug FROM problems WHERE topic = ?", (topic_slug,))
+            cursor.execute(
+                "SELECT title_slug FROM problems WHERE topic = ?", (topic_slug,)
+            )
             problems = cursor.fetchall()
 
             # Create cards for each problem
@@ -120,8 +122,8 @@ class SqliteStore(Store):
                         title_slug,
                         user_id,
                         card.step,
-                        card.stability,
-                        card.difficulty,
+                        card.stability or 0.0,
+                        card.difficulty or 0.0,
                         to_iso(due_date),
                         None,  # last_review
                     )
@@ -314,8 +316,8 @@ class SqliteStore(Store):
                         title_slug,
                         user_id,
                         card.step,
-                        card.stability,
-                        card.difficulty,
+                        card.stability or 0.0,
+                        card.difficulty or 0.0,
                         to_iso(due_date),
                         None,  # last_review
                     )
@@ -325,4 +327,75 @@ class SqliteStore(Store):
                 cursor.executemany(
                     "INSERT OR IGNORE INTO cards (title_slug, user_id, step, stability, difficulty, due, last_review) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     cards,
+                )
+
+    def check_topic_progress(self, user_id: str) -> None:
+        """Check if the next topic should be unlocked based on current topic mastery."""
+        with self._conn() as conn:
+            cursor = conn.cursor()
+
+            # Find the next locked topic
+            cursor.execute(
+                """
+                SELECT t.topic, t.unlock_order
+                FROM topics t
+                JOIN topic_progress tp ON t.topic = tp.topic
+                WHERE tp.user_id = ? AND tp.is_unlocked = 0
+                ORDER BY t.unlock_order
+                LIMIT 1
+                """,
+                (user_id,),
+            )
+
+            next_topic_row = cursor.fetchone()
+            if not next_topic_row:
+                return  # All topics unlocked
+
+            next_topic = next_topic_row[0]
+            prev_unlock_order = next_topic_row[1] - 1
+            if prev_unlock_order < 1:
+                return  # First topic
+
+            # Find prev topic
+            cursor.execute(
+                "SELECT topic FROM topics WHERE unlock_order = ?",
+                (prev_unlock_order,),
+            )
+            prev_topic_row = cursor.fetchone()
+            if not prev_topic_row:
+                return
+            prev_topic = prev_topic_row[0]
+
+            # Check mastery: 80% of cards with stability >= 28 (days)
+            cursor.execute(
+                """
+                SELECT
+                    COUNT(*) as total_cards,
+                    COUNT(CASE WHEN c.stability >= 28 THEN 1 END) as mastered_cards
+                FROM problems p
+                JOIN cards c ON p.title_slug = c.title_slug
+                WHERE p.topic = ? AND c.user_id = ?
+                """,
+                (prev_topic, user_id),
+            )
+
+            mastery_stats = cursor.fetchone()
+            if mastery_stats[0] == 0:
+                return
+
+            mastery_percentage = mastery_stats[1] / mastery_stats[0]
+            if mastery_percentage >= 0.8:  # 80%
+                # Unlock next topic
+                cursor.execute(
+                    """
+                    UPDATE topic_progress
+                    SET is_unlocked = 1, unlocked_at = ?
+                    WHERE user_id = ? AND topic = ?
+                    """,
+                    (to_iso(datetime.now(timezone.utc)), user_id, next_topic),
+                )
+                # Seed cards for next topic
+                self.unlock_topic(user_id, next_topic)
+                print(
+                    f"🎉 Unlocked topic: {next_topic} (prev {mastery_percentage:.1%} mastered)"
                 )
