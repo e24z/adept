@@ -122,8 +122,8 @@ class SqliteStore(Store):
                         title_slug,
                         user_id,
                         card.step,
-                        card.stability or 0.0,
-                        card.difficulty or 0.0,
+                        card.stability or 0.01,
+                        card.difficulty or 5.0,
                         to_iso(due_date),
                         None,  # last_review
                     )
@@ -316,8 +316,8 @@ class SqliteStore(Store):
                         title_slug,
                         user_id,
                         card.step,
-                        card.stability or 0.0,
-                        card.difficulty or 0.0,
+                        card.stability or 0.01,
+                        card.difficulty or 5.0,
                         to_iso(due_date),
                         None,  # last_review
                     )
@@ -366,12 +366,12 @@ class SqliteStore(Store):
                 return
             prev_topic = prev_topic_row[0]
 
-            # Check mastery: 80% of cards with stability >= 28 (days)
+            # Check mastery: 80% of cards with stability >= 21 (days)
             cursor.execute(
                 """
                 SELECT
                     COUNT(*) as total_cards,
-                    COUNT(CASE WHEN c.stability >= 28 THEN 1 END) as mastered_cards
+                    COUNT(CASE WHEN c.stability >= 21 THEN 1 END) as mastered_cards
                 FROM problems p
                 JOIN cards c ON p.title_slug = c.title_slug
                 WHERE p.topic = ? AND c.user_id = ?

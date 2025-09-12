@@ -68,6 +68,90 @@ def config(
 
 
 @app.command()
+def log(
+    user_id: str = typer.Option(
+        None,
+        "--user-id",
+        "-u",
+        help="User ID for this session (uses config if not set)",
+    ),
+    limit: int = typer.Option(20, help="How many recent reviews to show"),
+):
+    """
+    Show a table of recent reviews.
+    """
+    from adept.dates import from_iso
+    if not user_id:
+        user_id = _get_default_user_id()
+    store = SqliteStore()
+    with store._conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT r.review_datetime, p.title, p.topic, p.difficulty, r.rating, r.stability_after, r.difficulty_after
+            FROM reviews r
+            JOIN cards c ON r.card_id = c.card_id
+            JOIN problems p ON c.title_slug = p.title_slug
+            WHERE c.user_id = ?
+            ORDER BY r.review_datetime DESC
+            LIMIT ?
+            """,
+            (user_id, limit),
+        ).fetchall()
+    typer.echo("Recent Reviews:")
+    typer.echo(f"{'Date':<19} {'Title':<30} {'Topic':<15} {'Diff':<6} {'Grade':<5} {'Stability':<9} {'Difficulty':<10}")
+    typer.echo("-" * 95)
+    for r in rows:
+        date_str = from_iso(r["review_datetime"]).strftime("%Y-%m-%d %H:%M")
+        stability = f"{float(r['stability_after'] or 0):.1f}"
+        difficulty = f"{float(r['difficulty_after'] or 0):.1f}"
+        typer.echo(f"{date_str:<19} {r['title'][:28]:<30} {r['topic'][:14]:<15} {r['difficulty']:<6} {r['rating']:<5} {stability:<9} {difficulty:<10}")
+
+
+@app.command()
+def progress(
+    user_id: str = typer.Option(
+        None,
+        "--user-id",
+        "-u",
+        help="User ID for this session (uses config if not set)",
+    ),
+):
+    """
+    Show topic progress and mastery status.
+    """
+    from adept.dates import from_iso
+    if not user_id:
+        user_id = _get_default_user_id()
+    store = SqliteStore()
+    store.ensure_profile(user_id)
+    with store._conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT t.topic, t.unlock_order, tp.is_unlocked, tp.unlocked_at,
+                   COUNT(c.card_id) as total_cards,
+                   COUNT(CASE WHEN c.stability >= 21 THEN 1 END) as mastered_cards
+            FROM topics t
+            LEFT JOIN topic_progress tp ON t.topic = tp.topic AND tp.user_id = ?
+            LEFT JOIN problems p ON t.topic = p.topic
+            LEFT JOIN cards c ON p.title_slug = c.title_slug AND c.user_id = ?
+            GROUP BY t.topic, t.unlock_order, tp.is_unlocked, tp.unlocked_at
+            ORDER BY t.unlock_order
+            """,
+            (user_id, user_id),
+        ).fetchall()
+    typer.echo("Topic Progress:")
+    typer.echo(f"{'Topic':<20} {'Unlocked':<8} {'Mastery':<10} {'Unlocked At':<19}")
+    typer.echo("-" * 60)
+    for r in rows:
+        unlocked = "Yes" if r["is_unlocked"] else "No"
+        total = r["total_cards"] or 0
+        mastered = r["mastered_cards"] or 0
+        mastery = f"{mastered}/{total}" if total > 0 else "N/A"
+        unlocked_at = from_iso(r["unlocked_at"]).strftime("%Y-%m-%d %H:%M") if r["unlocked_at"] else "N/A"
+        typer.echo(f"{r['topic'][:19]:<20} {unlocked:<8} {mastery:<10} {unlocked_at:<19}")
+
+
+@app.command()
 def clear(
     user_id: str = typer.Option(
         None,
@@ -124,51 +208,53 @@ def status(
     store.ensure_profile(user_id)
     store.ensure_initial_cards(user_id)
     now = _now_utc()
+    from adept.dates import from_iso, to_iso
     if all_cards:
-        # Get all cards, sorted by due
-        from adept.store import Card
-        from adept.dates import from_iso
-
+        # Get all cards with problem details, sorted by due
         with store._conn() as conn:
             rows = conn.execute(
                 """
-                SELECT card_id, user_id, title_slug, step, stability, difficulty, due, last_review
-                FROM cards
-                WHERE user_id = ?
-                ORDER BY due ASC
+                SELECT c.title_slug, c.step, c.stability, c.due,
+                       p.title, p.topic, p.difficulty as prob_difficulty
+                FROM cards c
+                JOIN problems p ON c.title_slug = p.title_slug
+                WHERE c.user_id = ?
+                ORDER BY c.due ASC
                 """,
                 (user_id,),
             ).fetchall()
-        cards = []
-        for r in rows:
-            cards.append(
-                Card(
-                    card_id=r["card_id"],
-                    user_id=r["user_id"],
-                    title_slug=r["title_slug"],
-                    step=int(r["step"]) if r["step"] is not None else 0,
-                    stability=float(r["stability"] or 0.0),
-                    difficulty=float(r["difficulty"] or 5.0),
-                    due=from_iso(r["due"]),
-                    last_review=from_iso(r["last_review"])
-                    if r["last_review"]
-                    else None,
-                )
-            )
-        typer.echo(f"All cards: {len(cards)}")
-        for i, c in enumerate(cards[:limit], 1):
-            typer.echo(
-                f"  {i}. {c.title_slug} (step {c.step}, due {c.due.isoformat()})"
-            )
+        typer.echo(f"All cards: {len(rows)}")
+        typer.echo(f"{'#':<3} {'Title':<30} {'Topic':<15} {'Diff':<6} {'Step':<4} {'Stability':<9} {'Due':<19}")
+        typer.echo("-" * 90)
+        for i, r in enumerate(rows[:limit], 1):
+            due_dt = from_iso(r["due"])
+            due_str = due_dt.strftime("%Y-%m-%d %H:%M") if due_dt else "N/A"
+            stability = f"{float(r['stability'] or 0):.1f}"
+            typer.echo(f"{i:<3} {r['title'][:28]:<30} {r['topic'][:14]:<15} {r['prob_difficulty']:<6} {r['step'] or 0:<4} {stability:<9} {due_str:<19}")
     else:
-        due = list(store.get_due_cards(user_id, now, limit=999999))
-        typer.echo(f"Due now: {len(due)}")
-        if due:
+        # Get due cards with details
+        with store._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.title_slug, c.step, c.stability, c.due,
+                       p.title, p.topic, p.difficulty as prob_difficulty
+                FROM cards c
+                JOIN problems p ON c.title_slug = p.title_slug
+                WHERE c.user_id = ? AND c.due <= ?
+                ORDER BY c.due ASC
+                """,
+                (user_id, to_iso(now)),
+            ).fetchall()
+        typer.echo(f"Due now: {len(rows)}")
+        if rows:
             typer.echo("Next up:")
-            for c in due[:limit]:
-                typer.echo(
-                    f"  - {c.title_slug} (step {c.step}, due {c.due.isoformat()})"
-                )
+            typer.echo(f"{'Title':<30} {'Topic':<15} {'Diff':<6} {'Step':<4} {'Stability':<9} {'Due':<19}")
+            typer.echo("-" * 85)
+            for r in rows[:limit]:
+                due_dt = from_iso(r["due"])
+                due_str = due_dt.strftime("%Y-%m-%d %H:%M") if due_dt else "N/A"
+                stability = f"{float(r['stability'] or 0):.1f}"
+                typer.echo(f"{r['title'][:28]:<30} {r['topic'][:14]:<15} {r['prob_difficulty']:<6} {r['step'] or 0:<4} {stability:<9} {due_str:<19}")
 
 
 @app.command()
@@ -178,6 +264,12 @@ def review(
         "--user-id",
         "-u",
         help="User ID for this session (uses config if not set)",
+    ),
+    card_slug: str = typer.Option(
+        None,
+        "--card",
+        "-c",
+        help="Specific card title_slug to review (if not provided, picks next due)",
     ),
 ):
     """
@@ -191,13 +283,25 @@ def review(
     store.ensure_initial_cards(user_id)
     now = _now_utc()
 
-    # Get the next due card
-    due = list(store.get_due_cards(user_id, now, limit=1))
-    if not due:
-        typer.echo("No cards due.")
-        raise typer.Exit(code=0)
-
-    card = due[0]
+    if card_slug:
+        # Get specific card by title_slug
+        with store._conn() as conn:
+            r = conn.execute(
+                "SELECT card_id FROM cards WHERE user_id = ? AND title_slug = ?",
+                (user_id, card_slug),
+            ).fetchone()
+        if not r:
+            typer.echo(f"Card '{card_slug}' not found or not yours.")
+            raise typer.Exit(1)
+        card = store.get_card_by_id(user_id, r["card_id"])
+        assert card is not None  # We just checked the card exists
+    else:
+        # Get the next due card
+        due = list(store.get_due_cards(user_id, now, limit=1))
+        if not due:
+            typer.echo("No cards due.")
+            raise typer.Exit(code=0)
+        card = due[0]
     typer.echo(f"\n{card.title_slug}")
     typer.echo(f"Link: https://leetcode.com/problems/{card.title_slug}/")
     typer.echo("(grade 1..4)")
@@ -214,8 +318,8 @@ def review(
     # Create FSRS card from your card data
     fsrs_card = FSRSCard(
         due=card.due,
-        stability=card.stability if card.stability > 0 else None,
-        difficulty=card.difficulty if card.difficulty > 0 else None,
+        stability=card.stability if card.stability and card.stability > 0 else None,
+        difficulty=card.difficulty if card.difficulty and card.difficulty > 0 else None,
         state=State.Learning if card.step == 0 else State.Review,
         last_review=card.last_review,
     )
