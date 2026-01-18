@@ -9,9 +9,10 @@ wheels/
 # Virtual environments
 .venv
 
-# Ignore generated data and db
-data/
+# Database files (user-specific data)
 *.db
+*.db-wal
+*.db-shm
 
 # VS Code settings and session files
 .vscode/
